@@ -20,15 +20,16 @@
     rdl:       { name: 'RDL', type: 'reps', sets: 5 },
     tbar:      { name: 'Chest supported T bar row', type: 'reps' },
     stepups:   { name: 'Step-Ups', type: 'bw' },
-    plyo:      { name: 'Box Step-Down + Jump', type: 'bw' }
+    plyo:      { name: 'Box Step-Down + Jump', type: 'bw' },
+    calves:    { name: 'Wadenheben', type: 'bw', sets: 3 }
   };
   const CORE = ['leghold', 'plank', 'revcrunch', 'sidebend', 'romanext'];
   const DEFAULT_WORKOUTS = [
     { id: 't1', name: 'Tag 1', sub: 'Oberkörper · Kraft', exercises: [...CORE, 'pullups', 'dips', 'incline', 'rowscable', 'lateral'] },
     { id: 't2', name: 'Tag 2', sub: 'Oberkörper · Ausdauer', exercises: [...CORE, 'pullups', 'dips', 'incline', 'tbar', 'lateral'] },
-    { id: 't3', name: 'Tag 3', sub: 'Beine', exercises: [...CORE, 'squats', 'rdl', 'stepups', 'farmers', 'plyo'] }
+    { id: 't3', name: 'Tag 3', sub: 'Beine', exercises: [...CORE, 'squats', 'rdl', 'stepups', 'calves', 'farmers', 'plyo'] }
   ];
-  const PROGRAM_VERSION = 2;
+  const PROGRAM_VERSION = 3;
   const WORKOUT_COLORS = ['var(--t1)', 'var(--t2)', '#a78bfa', '#2dd4bf'];
   const STORE_KEY = 'gymlog.v1';
 
@@ -62,6 +63,7 @@
 
   // Bestehende Daten auf dem iPhone behalten, nur Trainingsplan aktualisieren
   function migrate(s) {
+    const changed = (s.programVersion || 1) < PROGRAM_VERSION;
     if ((s.programVersion || 1) < 2) {
       for (const id in DEFAULT_EXERCISES) s.exercises[id] = Object.assign({}, s.exercises[id], DEFAULT_EXERCISES[id]);
       s.workouts = JSON.parse(JSON.stringify(DEFAULT_WORKOUTS));
@@ -78,6 +80,18 @@
         }
       }
       s.programVersion = 2;
+    }
+    if (s.programVersion < 3) {
+      // Wadenheben am Beintag nach den Step-Ups
+      s.exercises.calves = Object.assign({}, s.exercises.calves, DEFAULT_EXERCISES.calves);
+      const t3 = s.workouts.find(w => w.id === 't3');
+      if (t3 && !t3.exercises.includes('calves')) {
+        const at = t3.exercises.indexOf('stepups');
+        t3.exercises.splice(at < 0 ? t3.exercises.length : at + 1, 0, 'calves');
+      }
+      s.programVersion = 3;
+    }
+    if (changed) {
       try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (e) { /* egal */ }
     }
     return s;

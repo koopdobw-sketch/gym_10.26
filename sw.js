@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Öffnen gespeichert.
 // Bei Code-Änderungen VERSION hochzählen, damit das iPhone die neue Version lädt.
-const VERSION = 'gym-v2';
+const VERSION = 'gym-v3';
 const FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'xlsx.js', 'seed.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'
