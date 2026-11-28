@@ -1,28 +1,34 @@
 (function () {
   'use strict';
 
-  // ================= Programm (aus deiner Excel) =================
+  // ================= Programm (Trainingsplan, Stand 28.11.2026) =================
   // type: 'reps' = kg × Wdh. · 'bw' = Körpergewicht + Zusatz-kg (0 zählt als 1 kg) · 'time' = Sekunden
+  // split: eigene Diagramm-Linie pro Tag (Kraft vs. Ausdauer) · sets: Standard-Satzzahl ohne Vorwerte
   const DEFAULT_EXERCISES = {
     leghold:   { name: 'Leg Hold', type: 'time' },
     plank:     { name: 'Plank', type: 'time' },
     revcrunch: { name: 'Reverse Crunches', type: 'bw' },
     sidebend:  { name: 'Roman Side Bends', type: 'bw' },
     romanext:  { name: 'Roman Extensions', type: 'bw' },
-    pullups:   { name: 'Pull-Ups – Wide Overhand Grip', type: 'bw' },
-    dips:      { name: 'Dips', type: 'bw' },
-    squats:    { name: 'Squats', type: 'reps' },
+    pullups:   { name: 'Pull-Ups – Wide Overhand Grip', type: 'bw', split: { t1: 'Kraft', t2: 'Ausdauer' } },
+    dips:      { name: 'Dips', type: 'bw', split: { t1: 'Kraft', t2: 'Ausdauer' } },
+    squats:    { name: 'Squats', type: 'reps', sets: 5 },
     farmers:   { name: 'Farmers Walk', type: 'reps' },
     incline:   { name: 'Incline Bench', type: 'reps' },
     rowscable: { name: 'Rows Cable close grip', type: 'reps' },
     lateral:   { name: 'Lateral raises', type: 'reps' },
-    rdl:       { name: 'RDL', type: 'reps' },
-    tbar:      { name: 'Chest supported T bar row', type: 'reps' }
+    rdl:       { name: 'RDL', type: 'reps', sets: 5 },
+    tbar:      { name: 'Chest supported T bar row', type: 'reps' },
+    stepups:   { name: 'Step-Ups', type: 'bw' },
+    plyo:      { name: 'Box Step-Down + Jump', type: 'bw' }
   };
+  const CORE = ['leghold', 'plank', 'revcrunch', 'sidebend', 'romanext'];
   const DEFAULT_WORKOUTS = [
-    { id: 't1', name: 'Tag 1', exercises: ['leghold', 'plank', 'revcrunch', 'sidebend', 'romanext', 'pullups', 'dips', 'squats', 'farmers', 'incline', 'rowscable', 'lateral'] },
-    { id: 't2', name: 'Tag 2', exercises: ['leghold', 'plank', 'revcrunch', 'sidebend', 'romanext', 'pullups', 'dips', 'rdl', 'incline', 'tbar'] }
+    { id: 't1', name: 'Tag 1', sub: 'Oberkörper · Kraft', exercises: [...CORE, 'pullups', 'dips', 'incline', 'rowscable', 'lateral'] },
+    { id: 't2', name: 'Tag 2', sub: 'Oberkörper · Ausdauer', exercises: [...CORE, 'pullups', 'dips', 'incline', 'tbar', 'lateral'] },
+    { id: 't3', name: 'Tag 3', sub: 'Beine', exercises: [...CORE, 'squats', 'rdl', 'stepups', 'farmers', 'plyo'] }
   ];
+  const PROGRAM_VERSION = 2;
   const WORKOUT_COLORS = ['var(--t1)', 'var(--t2)', '#a78bfa', '#2dd4bf'];
   const STORE_KEY = 'gymlog.v1';
 
@@ -38,6 +44,7 @@
   function freshState() {
     return {
       version: 1,
+      programVersion: PROGRAM_VERSION,
       settings: { bodyweight: 83, rest: 90, lastExport: null },
       exercises: JSON.parse(JSON.stringify(DEFAULT_EXERCISES)),
       workouts: JSON.parse(JSON.stringify(DEFAULT_WORKOUTS)),
@@ -48,9 +55,32 @@
   function load() {
     try {
       const raw = localStorage.getItem(STORE_KEY);
-      if (raw) return JSON.parse(raw);
+      if (raw) return migrate(JSON.parse(raw));
     } catch (e) { /* ignorieren */ }
     return freshState();
+  }
+
+  // Bestehende Daten auf dem iPhone behalten, nur Trainingsplan aktualisieren
+  function migrate(s) {
+    if ((s.programVersion || 1) < 2) {
+      for (const id in DEFAULT_EXERCISES) s.exercises[id] = Object.assign({}, s.exercises[id], DEFAULT_EXERCISES[id]);
+      s.workouts = JSON.parse(JSON.stringify(DEFAULT_WORKOUTS));
+      // 28.11.: Beintag wurde als Tag 1 gespeichert -> Tag 3 + Ergänzung RDL/Step-ups
+      const seedLeg = (window.GYM_SEED || []).find(x => x.id === 'x-2026-11-28-t3');
+      const leg = s.sessions.find(x => x.date === '2026-11-28' && x.workout === 't1' && x.entries.some(e => e.ex === 'squats'));
+      if (leg && seedLeg) {
+        leg.workout = 't3';
+        for (const add of seedLeg.entries) {
+          if (!leg.entries.some(e => e.ex === add.ex)) {
+            const at = leg.entries.findIndex(e => e.ex === 'farmers');
+            leg.entries.splice(at < 0 ? leg.entries.length : at, 0, JSON.parse(JSON.stringify(add)));
+          }
+        }
+      }
+      s.programVersion = 2;
+      try { localStorage.setItem(STORE_KEY, JSON.stringify(s)); } catch (e) { /* egal */ }
+    }
+    return s;
   }
   function save() {
     try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); }
@@ -92,6 +122,7 @@
   };
   const exName = id => (state.exercises[id] || { name: id }).name;
   const exType = id => (state.exercises[id] || { type: 'reps' }).type;
+  const isSplit = id => !!(state.exercises[id] || {}).split;
   const workoutById = id => state.workouts.find(w => w.id === id);
   const workoutColor = id => WORKOUT_COLORS[Math.max(0, state.workouts.findIndex(w => w.id === id)) % WORKOUT_COLORS.length];
   const sortedSessions = () => [...state.sessions].sort((a, b) => a.date.localeCompare(b.date) || (a.end || 0) - (b.end || 0));
@@ -135,7 +166,7 @@
     $('#topbar').innerHTML = `<h1>Training</h1>`;
     const cards = state.workouts.map(w => {
       const last = lastSessionOf(w.id);
-      let meta = `${w.exercises.length} Übungen`;
+      let meta = `${w.sub ? esc(w.sub) + ' · ' : ''}${w.exercises.length} Übungen`;
       if (last) {
         const days = Math.round((parseDate(todayStr()) - parseDate(last.date)) / 86400000);
         meta += ` · zuletzt ${fmtDate(last.date)}` + (days === 0 ? ' (heute)' : days === 1 ? ' (gestern)' : ` (vor ${days} Tagen)`);
@@ -155,19 +186,27 @@
   // ================= Training: aktives Workout =================
   function startWorkout(wid) {
     const w = workoutById(wid);
-    const last = lastSessionOf(wid);
+    const all = sortedSessions();
     const entries = w.exercises.map(ex => {
       const type = exType(ex);
-      const prev = last && last.entries.find(en => en.ex === ex);
+      // Vorwerte: letztes Mal, dass die Übung gemacht wurde – bei Kraft/Ausdauer-Übungen nur am selben Tag
+      const split = isSplit(ex);
+      let last = null, prev = null;
+      for (let k = all.length - 1; k >= 0 && !prev; k--) {
+        if (split && all[k].workout !== wid) continue;
+        const en = all[k].entries.find(e => e.ex === ex);
+        if (en && en.sets.length) { last = all[k]; prev = en; }
+      }
       let sets;
       if (prev && prev.sets.length) {
         sets = prev.sets.map(s => type === 'time'
           ? { sec: String(s.sec), done: false }
           : { kg: s.kg ? String(s.kg).replace('.', ',') : (type === 'bw' ? '0' : ''), reps: String(s.reps), done: false });
       } else {
-        sets = Array.from({ length: type === 'time' ? 2 : 3 }, () => type === 'time' ? { sec: '', done: false } : { kg: type === 'bw' ? '0' : '', reps: '', done: false });
+        const def = (state.exercises[ex] || {}).sets || (type === 'time' ? 2 : 3);
+        sets = Array.from({ length: def }, () => type === 'time' ? { sec: '', done: false } : { kg: type === 'bw' ? '0' : '', reps: '', done: false });
       }
-      return { ex, sets, prev: prev ? prev.sets : null, prevDate: prev ? last.date : null };
+      return { ex, sets, prev: prev ? prev.sets : null, prevDate: prev ? last.date : null, prevWorkout: prev && last.workout !== wid ? last.workout : null };
     });
     state.active = { workout: wid, start: Date.now(), entries };
     save();
@@ -210,7 +249,8 @@
     const type = exType(en.ex);
     const done = en.sets.filter(s => s.done).length;
     const complete = en.sets.length > 0 && done === en.sets.length;
-    const last = en.prev ? `Letztes Mal (${fmtDateShort(en.prevDate)}): ${en.prev.map(s => setText(s, type)).join(' · ')}` : 'Noch keine Daten';
+    const pw = en.prevWorkout && workoutById(en.prevWorkout);
+    const last = en.prev ? `Letztes Mal (${fmtDateShort(en.prevDate)}${pw ? ', ' + pw.name : ''}):${en.prev.map(s => setText(s, type)).join(' · ')}` : 'Noch keine Daten';
     const tag = type === 'time' ? '<span class="tag">Zeit</span>' : type === 'bw' ? '<span class="tag">Körpergewicht</span>' : '';
     const head = type === 'time'
       ? `<div class="set-head time"><span></span><span style="text-align:center">Sekunden</span><span></span><span></span></div>`
@@ -516,12 +556,21 @@
 
     const cards = order.map(ex => {
       const type = exType(ex);
-      const series = state.workouts.map(w => ({
-        w, pts: sessions.filter(s => s.workout === w.id).map(s => {
-          const en = s.entries.find(e => e.ex === ex);
-          return en ? { t: parseDate(s.date).getTime(), v: entryValue(en, type, metric), date: s.date } : null;
-        }).filter(p => p && isFinite(p.v))
-      })).filter(s => s.pts.length);
+      const pointsOf = list => list.map(s => {
+        const en = s.entries.find(e => e.ex === ex);
+        const w = workoutById(s.workout);
+        return en ? { t: parseDate(s.date).getTime(), v: entryValue(en, type, metric), date: s.date, wname: w ? w.name : s.workout } : null;
+      }).filter(p => p && isFinite(p.v));
+      // Kraft/Ausdauer-Übungen: eine Linie pro Tag, alle anderen: eine durchgehende Linie
+      const split = (state.exercises[ex] || {}).split;
+      const series = (split
+        ? state.workouts.map(w => ({
+            name: split[w.id] ? `${split[w.id]} (${w.name})` : w.name,
+            color: workoutColor(w.id),
+            pts: pointsOf(sessions.filter(s => s.workout === w.id))
+          }))
+        : [{ name: 'Aktuell', color: 'var(--accent)', pts: pointsOf(sessions) }]
+      ).filter(s => s.pts.length);
       if (!series.length) return '';
       const stats = series.map(s => {
         const last = s.pts[s.pts.length - 1], prev = s.pts[s.pts.length - 2];
@@ -531,7 +580,7 @@
           const txt = type === 'time' ? `${d >= 0 ? '+' : '−'}${Math.abs(d) < 60 ? Math.abs(Math.round(d)) + ' s' : fmtSec(Math.abs(d))}` :`${d >= 0 ? '+' : '−'}${fmtVal(Math.abs(d), type, metric)}`;
           delta = ` <span class="${d > 0 ? 'up' : d < 0 ? 'down' : 'muted'}">${d === 0 ? '±0' : txt}</span>`;
         }
-        return `<span class="s"><i style="background:${workoutColor(s.w.id)}"></i>${esc(s.w.name)}: <b>${fmtVal(last.v, type, metric)}</b>${delta}</span>`;
+        return `<span class="s"><i style="background:${s.color}"></i>${esc(s.name)}: <b>${fmtVal(last.v, type, metric)}</b>${delta}</span>`;
       }).join('');
       return `<div class="chart-card">
         <h3>${esc(exName(ex))}</h3>
@@ -588,12 +637,12 @@
 
     let lines = '', hits = '';
     series.forEach(s => {
-      const col = workoutColor(s.w.id);
+      const col = s.color;
       const path = s.pts.map((p, k) => `${k ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join('');
       lines += `<path d="${path}" fill="none" stroke="${col}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
       s.pts.forEach(p => {
         lines += `<circle cx="${x(p.t)}" cy="${y(p.v)}" r="3.5" fill="${col}" stroke="var(--surface)" stroke-width="1.5"/>`;
-        const tip = `${s.w.name} · ${fmtDateShort(p.date)} · ${fmtVal(p.v, type, metric)}`;
+        const tip = `${p.wname} · ${fmtDateShort(p.date)} · ${fmtVal(p.v, type, metric)}`;
         hits += `<circle class="hit" cx="${x(p.t)}" cy="${y(p.v)}" r="14" fill="transparent" data-tip="${esc(tip)}"/>`;
       });
     });
